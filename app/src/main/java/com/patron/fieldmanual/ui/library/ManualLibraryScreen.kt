@@ -26,6 +26,7 @@ import com.patron.fieldmanual.data.DocumentLocation
 import com.patron.fieldmanual.data.ExternalTextReader
 import com.patron.fieldmanual.data.ManualDocument
 import com.patron.fieldmanual.ui.reader.ManualReaderScreen
+import com.patron.fieldmanual.ui.reader.PdfReaderScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,22 +60,31 @@ fun ManualLibraryScreen(
 
     val document = selectedDocument
     if (document != null) {
-        val text by produceState<String?>(initialValue = null, key1 = document) {
-            value = withContext(Dispatchers.IO) { loadText(context, document) }
-        }
         BackHandler { selectedDocument = null }
-        ManualReaderScreen(
-            title = document.title,
-            documentText = text ?: "Loading…",
-            onBack = { selectedDocument = null },
-        )
+        val isPdf = remember(document) { isPdf(context, document) }
+        if (isPdf) {
+            PdfReaderScreen(
+                title = document.title,
+                uri = Uri.parse((document.location as DocumentLocation.External).uri),
+                onBack = { selectedDocument = null },
+            )
+        } else {
+            val text by produceState<String?>(initialValue = null, key1 = document) {
+                value = withContext(Dispatchers.IO) { loadText(context, document) }
+            }
+            ManualReaderScreen(
+                title = document.title,
+                documentText = text ?: "Loading…",
+                onBack = { selectedDocument = null },
+            )
+        }
     } else {
         Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text("Field Manual") },
                     actions = {
-                        TextButton(onClick = { filePicker.launch(arrayOf("text/plain")) }) {
+                        TextButton(onClick = { filePicker.launch(arrayOf("text/plain", "application/pdf")) }) {
                             Text("Add files")
                         }
                         TextButton(onClick = { folderPicker.launch(null) }) {
@@ -125,4 +135,11 @@ private fun loadText(context: Context, doc: ManualDocument): String = try {
     }
 } catch (e: Exception) {
     "Could not open this file."
+}
+
+private fun isPdf(context: Context, doc: ManualDocument): Boolean {
+    val loc = doc.location as? DocumentLocation.External ?: return false
+    val uri = Uri.parse(loc.uri)
+    return context.contentResolver.getType(uri) == "application/pdf" ||
+            ExternalTextReader.displayName(context, uri).endsWith(".pdf", ignoreCase = true)
 }
