@@ -16,3 +16,17 @@ data class ManualDocument(
     val source: String,
     val location: DocumentLocation,
 )
+
+enum class DocumentFormat {
+    TXT, MARKDOWN, EPUB, PDF;
+
+    companion object {
+        fun fromName(name: String): DocumentFormat =
+            when (name.substringAfterLast('.', "").lowercase()) {
+                "md", "markdown" -> MARKDOWN
+                "epub" -> EPUB
+                "pdf" -> PDF
+                else -> TXT
+            }
+    }
+}

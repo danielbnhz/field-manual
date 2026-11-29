@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.Closeable
 import java.io.IOException
+import android.util.LruCache
+
 
 class PdfDocumentRenderer private constructor(
     private val fileDescriptor: ParcelFileDescriptor,
@@ -18,7 +20,10 @@ class PdfDocumentRenderer private constructor(
     val pageCount: Int = renderer.pageCount
     private val lock = Any()
     private var closed = false
-
+    private data class CacheKey(
+        val pageIndex: Int,
+        val targetWidth: Int,
+    )
     fun renderPage(
         pageIndex: Int,
         targetWidth: Int,
@@ -28,7 +33,11 @@ class PdfDocumentRenderer private constructor(
         require(pageIndex in 0 until renderer.pageCount) {
             "Page index is outside the document."
         }
+        val cacheKey = CacheKey(pageIndex, targetWidth)
 
+        pageCache.get(cacheKey)?.let {
+            return@synchronized it
+        }
         renderer.openPage(pageIndex).use { page ->
             val scale = targetWidth.toFloat() / page.width
             val targetHeight = (page.height * scale)
@@ -53,11 +62,14 @@ class PdfDocumentRenderer private constructor(
                     PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
                 )
 
+                pageCache.put(cacheKey, bitmap)
                 bitmap
             } catch (e: Exception) {
                 bitmap.recycle()
                 throw e
             }
+
+
         }
     }
 
@@ -65,6 +77,8 @@ class PdfDocumentRenderer private constructor(
         synchronized(lock) {
             if (!closed) {
                 closed = true
+                pageCache.evictAll()
+
                 try {
                     renderer.close()
                 } finally {
@@ -73,7 +87,17 @@ class PdfDocumentRenderer private constructor(
             }
         }
     }
+    private val cacheSizeKb = (
+            Runtime.getRuntime().maxMemory() / 1024 / 8
+            ).coerceAtMost(32 * 1024L).toInt().coerceAtLeast(1)
 
+    private val pageCache = object : LruCache<CacheKey, Bitmap>(
+        cacheSizeKb
+    ) {
+        override fun sizeOf(key: CacheKey, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
     companion object {
         @Throws(IOException::class)
         fun open(
