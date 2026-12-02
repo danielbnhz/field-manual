@@ -59,7 +59,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             }
             mutate { snap ->
                 val existing = snap.documents.map { it.id }.toSet()
-                snap.copy(documents = snap.documents + newDocs.filter { it.id !in existing })
+                snap.copy(
+                    documents = snap.documents + newDocs.filter { it.id !in existing },
+                    excludedDocumentIds = snap.excludedDocumentIds - newDocs.map { it.id }.toSet(),
+                )
             }
         }
     }
@@ -73,6 +76,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                 snap.copy(
                     treeUris = (snap.treeUris + tree).distinct(),
                     documents = merge(snap.documents, tree, scanned),
+                    excludedDocumentIds = snap.excludedDocumentIds - scanned.map { it.id }.toSet(),
                 )
             }
         }
@@ -89,11 +93,38 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+    fun removeDocument(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mutate { snap ->
+                val document = snap.documents.firstOrNull { it.id == id }
+                    ?: return@mutate snap
 
+                val external = document.location as? DocumentLocation.External
+
+                snap.copy(
+                    documents = snap.documents.filterNot { it.id == id },
+                    excludedDocumentIds = if (external?.treeUri != null) {
+                        snap.excludedDocumentIds + id
+                    } else {
+                        snap.excludedDocumentIds
+                    },
+                )
+            }
+        }
+    }
     private suspend fun rescanAll() {
         for (tree in state.value.treeUris) {
             val scanned = FolderScanner.scan(appContext, Uri.parse(tree)) ?: continue
-            mutate { snap -> snap.copy(documents = merge(snap.documents, tree, scanned)) }
+
+            mutate { snap ->
+                snap.copy(
+                    documents = merge(
+                        snap.documents,
+                        tree,
+                        scanned.filter { it.id !in snap.excludedDocumentIds },
+                    )
+                )
+            }
         }
     }
 

@@ -10,20 +10,27 @@ class ManualIndexStore(context: Context) {
     data class Snapshot(
         val documents: List<ManualDocument>,
         val treeUris: List<String>,
+        val excludedDocumentIds: Set<String> = emptySet(),
     )
 
     private val file = File(context.filesDir, "manual_index.json")
 
     fun load(): Snapshot {
-        if (!file.exists()) return Snapshot(emptyList(), emptyList())
+        if (!file.exists()) {
+            return Snapshot(emptyList(), emptyList())
+        }
+
         return try {
             val root = JSONObject(file.readText())
             val docs = root.getJSONArray("documents")
             val trees = root.getJSONArray("trees")
+            val excluded = root.optJSONArray("excludedDocumentIds") ?: JSONArray()
+
             Snapshot(
                 documents = List(docs.length()) { i ->
                     val d = docs.getJSONObject(i)
                     val tags = d.getJSONArray("tags")
+
                     ManualDocument(
                         id = d.getString("id"),
                         title = d.getString("title"),
@@ -32,11 +39,15 @@ class ManualIndexStore(context: Context) {
                         source = d.getString("source"),
                         location = DocumentLocation.External(
                             uri = d.getString("uri"),
-                            treeUri = if (d.isNull("treeUri")) null else d.getString("treeUri"),
+                            treeUri = if (d.isNull("treeUri")) null
+                            else d.getString("treeUri"),
                         ),
                     )
                 },
                 treeUris = List(trees.length()) { trees.getString(it) },
+                excludedDocumentIds = List(excluded.length()) {
+                    excluded.getString(it)
+                }.toSet(),
             )
         } catch (e: Exception) {
             Snapshot(emptyList(), emptyList())
@@ -45,8 +56,10 @@ class ManualIndexStore(context: Context) {
 
     fun save(snapshot: Snapshot) {
         val docs = JSONArray()
+
         snapshot.documents.forEach { d ->
             val loc = d.location as? DocumentLocation.External ?: return@forEach
+
             docs.put(
                 JSONObject()
                     .put("id", d.id)
@@ -58,12 +71,13 @@ class ManualIndexStore(context: Context) {
                     .put("treeUri", loc.treeUri ?: JSONObject.NULL)
             )
         }
+
+
         val root = JSONObject()
             .put("documents", docs)
             .put("trees", JSONArray(snapshot.treeUris))
+            .put("excludedDocumentIds", JSONArray(snapshot.excludedDocumentIds.toList()))
 
-        val tmp = File(file.parentFile, "manual_index.json.tmp")
-        tmp.writeText(root.toString())
-        tmp.renameTo(file)
+        file.writeText(root.toString())
     }
 }

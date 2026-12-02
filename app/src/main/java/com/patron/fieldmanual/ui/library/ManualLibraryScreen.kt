@@ -29,6 +29,8 @@ import com.patron.fieldmanual.ui.reader.ManualReaderScreen
 import com.patron.fieldmanual.ui.reader.PdfReaderScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.material3.AlertDialog
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,7 +43,9 @@ fun ManualLibraryScreen(
     var selectedDocument by remember { mutableStateOf<ManualDocument?>(null) }
     var pendingSingleFile by remember { mutableStateOf<Uri?>(null) }
     var editingDocument by remember { mutableStateOf<ManualDocument?>(null) }
-
+    var pendingDelete by remember {
+        mutableStateOf<ManualDocument?>(null)
+    }
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
@@ -99,29 +103,78 @@ fun ManualLibraryScreen(
                 onDocumentClick = { selectedDocument = it },
                 onEditDescription = { editingDocument = it },
                 modifier = Modifier.padding(innerPadding),
-            )
+             )
         }
     }
-
+    pendingDelete?.let { doc ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingDelete = null
+            },
+            title = {
+                Text("Remove from library?")
+            },
+            text = {
+                Text(
+                    "Remove \"${doc.title}\" from your Field Manual library? " +
+                            "The original file will not be deleted."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeDocument(doc.id)
+                        pendingDelete = null
+                    }
+                ) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
     pendingSingleFile?.let { uri ->
-        DescriptionDialog(
+        DocumentManagementDialog(
             title = "Add a description",
             initialText = "",
             confirmLabel = "Add",
             skipLabel = "Skip",
-            onConfirm = { viewModel.addFiles(listOf(uri), it); pendingSingleFile = null },
-            onSkip = { viewModel.addFiles(listOf(uri)); pendingSingleFile = null },
+            onConfirm = {
+                viewModel.addFiles(listOf(uri), it)
+                pendingSingleFile = null
+            },
+            onSkip = {
+                viewModel.addFiles(listOf(uri))
+                pendingSingleFile = null
+            },
         )
     }
 
     editingDocument?.let { doc ->
-        DescriptionDialog(
-            title = "Edit description",
+        DocumentManagementDialog(
+            title = "Manage document",
             initialText = doc.description,
             confirmLabel = "Save",
             skipLabel = "Cancel",
-            onConfirm = { viewModel.updateDescription(doc.id, it); editingDocument = null },
-            onSkip = { editingDocument = null },
+            onConfirm = {
+                viewModel.updateDescription(doc.id, it)
+                editingDocument = null
+            },
+            onSkip = {
+                editingDocument = null
+            },
+            onRemove = {
+                pendingDelete = doc
+                editingDocument = null
+            },
         )
     }
 }
